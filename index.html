@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Is my flight on time?</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ontime: #22c55e;
+      --delayed: #f59e0b;
+      --cancelled: #ef4444;
+      --info: #64748b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      padding: 48px 16px;
+    }
+    .app { width: 100%; max-width: 480px; }
+    h1 { font-size: 1.6rem; margin: 0 0 4px; }
+    p.sub { color: var(--muted); margin: 0 0 24px; font-size: 0.95rem; }
+    form { display: flex; gap: 8px; margin-bottom: 20px; }
+    input {
+      flex: 1;
+      padding: 14px 16px;
+      font-size: 1rem;
+      border: 1px solid #334155;
+      border-radius: 10px;
+      background: var(--card);
+      color: var(--text);
+      text-transform: uppercase;
+    }
+    input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+    button {
+      padding: 14px 20px;
+      font-size: 1rem;
+      font-weight: 600;
+      border: none;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #0b1220;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.6; cursor: default; }
+    .result { background: var(--card); border-radius: 14px; padding: 24px; display: none; }
+    .result.show { display: block; }
+    .badge {
+      display: inline-block;
+      font-weight: 700;
+      font-size: 1.05rem;
+      padding: 8px 16px;
+      border-radius: 999px;
+      margin-bottom: 18px;
+    }
+    .badge.ontime { background: rgba(34,197,94,0.15); color: var(--ontime); }
+    .badge.delayed { background: rgba(245,158,11,0.15); color: var(--delayed); }
+    .badge.cancelled { background: rgba(239,68,68,0.15); color: var(--cancelled); }
+    .badge.other { background: rgba(100,116,139,0.2); color: var(--info); }
+    .flight-no { font-size: 1.3rem; font-weight: 700; }
+    .airline { color: var(--muted); margin-bottom: 16px; }
+    .route { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; font-size: 0.95rem; }
+    .route .arrow { color: var(--accent); }
+    .times { display: flex; gap: 24px; }
+    .times .label { color: var(--muted); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; }
+    .times .value { font-size: 1.2rem; font-weight: 600; }
+    .msg { color: var(--muted); padding: 8px 0; }
+    .mode { text-align: center; color: var(--muted); font-size: 0.8rem; margin-top: 24px; }
+    .examples { color: var(--muted); font-size: 0.85rem; margin-top: 6px; }
+    .examples code { color: var(--accent); cursor: pointer; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>✈️ Is my flight on time?</h1>
+    <p class="sub">Enter a flight number to check its status.</p>
+
+    <form id="form">
+      <input id="input" type="text" placeholder="e.g. AA100" autocomplete="off" autofocus />
+      <button id="btn" type="submit">Check</button>
+    </form>
+    <div class="examples">
+      Try: <code data-f="AA100">AA100</code> · <code data-f="DL215">DL215</code> ·
+      <code data-f="UA88">UA88</code> · <code data-f="BA249">BA249</code>
+    </div>
+
+    <div id="result" class="result"></div>
+    <div class="mode" id="mode"></div>
+  </div>
+
+  <script>
+    const form = document.getElementById('form');
+    const input = document.getElementById('input');
+    const btn = document.getElementById('btn');
+    const result = document.getElementById('result');
+
+    function badgeClass(status) {
+      const s = status.toLowerCase();
+      if (s.includes('on time')) return 'ontime';
+      if (s.includes('delay')) return 'delayed';
+      if (s.includes('cancel')) return 'cancelled';
+      return 'other';
+    }
+
+    function render(data) {
+      result.classList.add('show');
+      if (data.error) {
+        result.innerHTML = `<div class="msg">⚠️ ${data.error}</div>`;
+        return;
+      }
+      if (data.found === false) {
+        result.innerHTML = `<div class="msg">🔍 ${data.message}</div>`;
+        return;
+      }
+      result.innerHTML = `
+        <span class="badge ${badgeClass(data.status)}">${data.status}</span>
+        <div class="flight-no">${data.flight}</div>
+        <div class="airline">${data.airline}</div>
+        <div class="route"><span>${data.from}</span><span class="arrow">→</span><span>${data.to}</span></div>
+        <div class="times">
+          <div><div class="label">Scheduled</div><div class="value">${data.scheduled}</div></div>
+          <div><div class="label">Estimated</div><div class="value">${data.estimated}</div></div>
+        </div>
+      `;
+    }
+
+    async function check(number) {
+      if (!number) return;
+      btn.disabled = true;
+      btn.textContent = '...';
+      result.classList.add('show');
+      result.innerHTML = '<div class="msg">Checking…</div>';
+      try {
+        const res = await fetch('/api/flight?number=' + encodeURIComponent(number));
+        const data = await res.json();
+        render(data);
+      } catch (err) {
+        render({ error: 'Could not reach the server. Is it running?' });
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'Check';
+      }
+    }
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      check(input.value.trim());
+    });
+
+    document.querySelectorAll('.examples code').forEach((el) => {
+      el.addEventListener('click', () => {
+        input.value = el.dataset.f;
+        check(el.dataset.f);
+      });
+    });
+  </script>
+</body>
+</html>
